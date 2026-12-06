@@ -1,0 +1,23 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 5s
+tests:
+  - interval: 5s
+    input_series:
+      - series: 'demo_error_ratio{job="demo-target",instance="demo-target:8001"}'
+        values: '0.01 0.45 0.45 0.01 0.01'
+    alert_rule_test:
+      - eval_time: 10s
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels:
+              job: demo-target
+              instance: demo-target:8001
+              severity: critical
+              service: checkout
+            exp_annotations:
+              summary: Checkout HTTP error rate is high
+              description: Checkout returns elevated 5xx errors; inspect upstream dependencies and recent deployments.
+      - eval_time: 20s
+        alertname: HighErrorRate
+        exp_alerts: []

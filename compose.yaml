@@ -1,0 +1,164 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: devops_memory
+      POSTGRES_USER: devops
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devops_local_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U devops -d devops_memory']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  incident-service:
+    build: .
+    environment:
+      DASHBOARD_ACCESS: ${DASHBOARD_ACCESS:-local}
+      DASHBOARD_OPERATOR_PASSWORD: ${DASHBOARD_OPERATOR_PASSWORD:-}
+      DASHBOARD_VIEWER_PASSWORD: ${DASHBOARD_VIEWER_PASSWORD:-}
+      PGHOST: postgres
+      PGDATABASE: devops_memory
+      PGUSER: devops
+      PGPASSWORD: ${POSTGRES_PASSWORD:-devops_local_password}
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_CHAT_MODEL: qwen2.5:3b
+      EMBED_MODEL: nomic-embed-text
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      LLM_API_URL: ${LLM_API_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+    ports:
+      - '127.0.0.1:8000:8000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=3)']
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  demo-target:
+    build: .
+    environment:
+      DEMO_LOG_FILE: /app/logs/demo.log
+    volumes:
+      - demo_logs:/app/logs
+    command: [uvicorn, demo_target.main:app, --host, 0.0.0.0, --port, '8001']
+    ports:
+      - '127.0.0.1:8001:8001'
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    command: [--config.file=/etc/alertmanager/alertmanager.yml, --storage.path=/alertmanager]
+    ports:
+      - '127.0.0.1:9093:9093'
+    depends_on:
+      incident-service:
+        condition: service_healthy
+  prometheus:
+    image: prom/prometheus:v3.3.0
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus]
+    ports:
+      - '127.0.0.1:9090:9090'
+    depends_on:
+      - alertmanager
+      - demo-target
+  ollama:
+    image: ollama/ollama:0.6.8
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - '127.0.0.1:11434:11434'
+  qdrant:
+    image: qdrant/qdrant:v1.13.6
+    volumes:
+      - qdrant_data:/qdrant/storage
+    ports:
+      - '127.0.0.1:6333:6333'
+  loki:
+    image: grafana/loki:3.4.2
+    command: [-config.file=/etc/loki/local-config.yaml]
+    volumes:
+      - ./monitoring/loki/config.yml:/etc/loki/local-config.yaml:ro
+      - loki_data:/loki
+    ports:
+      - '127.0.0.1:3100:3100'
+  alloy:
+    image: grafana/alloy:v1.8.3
+    command: [run, --storage.path=/var/lib/alloy, /etc/alloy/config.alloy]
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - demo_logs:/app/logs:ro
+      - alloy_data:/var/lib/alloy
+    depends_on: [loki, demo-target]
+  grafana:
+    image: grafana/grafana:11.6.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-devops_local_password}
+    ports:
+      - '127.0.0.1:3000:3000'
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus, loki]
+
+  shop-checkout:
+    build: .
+    environment:
+      SHOP_ROLE: checkout
+    command: [uvicorn, demo_target.shop:app, --host, 0.0.0.0, --port, '8100']
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8100/health", timeout=3)']
+      interval: 5s
+      timeout: 4s
+      retries: 10
+  shop-order:
+    build: .
+    environment:
+      SHOP_ROLE: order
+    command: [uvicorn, demo_target.shop:app, --host, 0.0.0.0, --port, '8100']
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8100/health", timeout=3)']
+      interval: 5s
+      timeout: 4s
+      retries: 10
+  shop-inventory:
+    build: .
+    environment:
+      SHOP_ROLE: inventory
+    command: [uvicorn, demo_target.shop:app, --host, 0.0.0.0, --port, '8100']
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8100/health", timeout=3)']
+      interval: 5s
+      timeout: 4s
+      retries: 10
+  shop-payment:
+    build: .
+    environment:
+      SHOP_ROLE: payment
+    command: [uvicorn, demo_target.shop:app, --host, 0.0.0.0, --port, '8100']
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8100/health", timeout=3)']
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+volumes:
+  postgres_data:
+  prometheus_data:
+  alertmanager_data:
+  ollama_data:
+  qdrant_data:
+  loki_data:
+  alloy_data:
+  grafana_data:
+  demo_logs:

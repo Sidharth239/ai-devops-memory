@@ -1,0 +1,11 @@
+route:
+  receiver: incident-service
+  group_by: ['alertname', 'service']
+  group_wait: 2s
+  group_interval: 5s
+  repeat_interval: 1m
+receivers:
+  - name: incident-service
+    webhook_configs:
+      - url: http://incident-service:8000/alerts
+        send_resolved: true

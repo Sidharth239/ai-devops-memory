@@ -1,0 +1,16 @@
+:8080 {
+    log {
+        output stdout
+        format json
+    }
+    @dashboard {
+        method GET HEAD
+        path / /static/* /api/*
+    }
+    handle @dashboard {
+        reverse_proxy incident-service:8000
+    }
+    handle {
+        respond "Not exposed by the demo gateway" 404
+    }
+}
