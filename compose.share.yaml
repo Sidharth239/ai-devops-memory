@@ -1,0 +1,16 @@
+# Optional local gateway. Do not expose directly to the internet without HTTPS.
+services:
+  incident-service:
+    environment:
+      DASHBOARD_ACCESS: protected
+      DASHBOARD_OPERATOR_PASSWORD: ${DASHBOARD_OPERATOR_PASSWORD:?Set a strong operator password in .env}
+      DASHBOARD_VIEWER_PASSWORD: ${DASHBOARD_VIEWER_PASSWORD:?Set a distinct strong viewer password in .env}
+  gateway:
+    image: caddy:2-alpine
+    ports:
+      - '127.0.0.1:8181:8080'
+    volumes:
+      - ./gateway/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      incident-service:
+        condition: service_healthy

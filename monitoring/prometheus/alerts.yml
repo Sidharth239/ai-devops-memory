@@ -1,0 +1,75 @@
+groups:
+  - name: demo-incidents
+    rules:
+      - alert: HighErrorRate
+        expr: demo_error_ratio > 0.1
+        for: 5s
+        labels:
+          severity: critical
+          service: checkout
+        annotations:
+          summary: Checkout HTTP error rate is high
+          description: Checkout returns elevated 5xx errors; inspect upstream dependencies and recent deployments.
+      - alert: HighLatency
+        expr: demo_latency_seconds > 1
+        for: 5s
+        labels:
+          severity: warning
+          service: checkout
+        annotations:
+          summary: Checkout request latency is high
+          description: Checkout latency exceeds one second; inspect database queries and connection pools.
+      - alert: HighMemoryUsage
+        expr: demo_memory_ratio > 0.85
+        for: 5s
+        labels:
+          severity: warning
+          service: worker
+        annotations:
+          summary: Worker memory usage is high
+          description: Worker memory pressure exceeds 85 percent; inspect heap growth and recent changes.
+      - alert: MeasuredCheckoutErrors
+        expr: (sum(rate(demo_http_requests_total{status="500"}[1m])) / sum(rate(demo_http_requests_total[1m])) > 0.2) and (sum(rate(demo_http_requests_total[1m])) > 0.2)
+        for: 15s
+        labels:
+          severity: critical
+          service: checkout
+        annotations:
+          summary: Measured checkout HTTP failures exceed 20 percent
+          description: Real requests to the isolated checkout endpoint returned HTTP 500; check fault state and logs.
+      - alert: MeasuredCheckoutLatency
+        expr: (sum(rate(demo_http_duration_seconds_sum[1m])) / sum(rate(demo_http_duration_seconds_count[1m])) > 0.8) and (sum(rate(demo_http_requests_total[1m])) > 0.2)
+        for: 15s
+        labels:
+          severity: warning
+          service: checkout
+        annotations:
+          summary: Measured checkout mean handler latency exceeds 800 ms
+          description: Inspect actual request timings and the controlled latency fault.
+  - name: teaching-shop
+    rules:
+      - alert: ShopServiceErrors
+        expr: (sum by (service) (rate(shop_requests_total{status="503"}[1m])) / sum by (service) (rate(shop_requests_total[1m])) > 0.2) and (sum by (service) (rate(shop_requests_total[1m])) > 0.1)
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: Teaching shop service {{ $labels.service }} has measured HTTP failures
+          description: Inspect the service and downstream dependency health; this is an isolated teaching workload.
+      - alert: ShopServiceLatency
+        expr: (sum by (service) (rate(shop_duration_seconds_sum[1m])) / sum by (service) (rate(shop_duration_seconds_count[1m])) > 0.8) and (sum by (service) (rate(shop_duration_seconds_count[1m])) > 0.1)
+        for: 10s
+        labels:
+          severity: warning
+        annotations:
+          summary: Teaching shop service {{ $labels.service }} has measured latency
+          description: Inspect downstream service latency and request timeouts.
+      - alert: ShopTargetDown
+        expr: up{job="teaching-shop"} == 0
+        for: 15s
+        labels:
+          severity: critical
+          service: teaching-shop
+        annotations:
+          summary: Teaching shop metrics target {{ $labels.instance }} is unavailable
+          description: Check the workload process, pod and service connectivity.
